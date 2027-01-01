@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Curling — Top-Down Sheet</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #06090d; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #stage { position: relative; width: 1280px; height: 720px; margin: 0 auto; transform-origin: top center; }
+  #game { position: absolute; inset: 0; width: 1280px; height: 720px; display: block; touch-action: none; cursor: crosshair; }
+  .panel { position: absolute; top: 16px; bottom: 16px; width: 372px; background: rgba(10, 22, 32, 0.88); color: #eef4f8; border-radius: 14px; padding: 16px 18px; box-sizing: border-box; backdrop-filter: blur(2px); }
+  #panel-left { left: 16px; }
+  #panel-right { right: 16px; }
+  h1 { margin: 0 0 2px; font-size: 26px; letter-spacing: 1px; }
+  .subtitle { margin: 0 0 12px; color: #9fc3d8; font-size: 13px; }
+  .scoreboard { background: rgba(255,255,255,0.07); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+  .scoreboard .row { display: flex; justify-content: space-between; align-items: center; font-size: 15px; line-height: 1.5; }
+  .scoreboard .big { font-size: 24px; font-weight: 800; letter-spacing: 1px; }
+  .pips { font-size: 15px; letter-spacing: 2px; }
+  .pips .red { color: #ff5a6e; }
+  .pips .yellow { color: #ffd94d; }
+  #turn-label { font-size: 17px; font-weight: 700; margin: 4px 0 6px; }
+  #message { min-height: 38px; font-size: 13.5px; line-height: 1.45; color: #cfe3ee; margin: 0 0 12px; }
+  .meter-row { display: flex; gap: 14px; margin-bottom: 12px; }
+  .meter { position: relative; width: 46px; height: 190px; background: #1a2c3a; border-radius: 8px; overflow: hidden; flex: none; }
+  .meter .zone { position: absolute; left: 0; right: 0; font-size: 9px; text-align: center; color: rgba(255,255,255,0.75); padding-top: 2px; box-sizing: border-box; }
+  .meter .zone.short { bottom: 0; height: 45%; background: rgba(120,160,190,0.35); }
+  .meter .zone.guard { bottom: 45%; height: 17%; background: rgba(47,111,178,0.5); }
+  .meter .zone.draw { bottom: 62%; height: 16%; background: rgba(46,160,90,0.55); }
+  .meter .zone.takeout { bottom: 78%; height: 22%; background: rgba(214,38,61,0.55); }
+  #power-fill { position: absolute; left: 0; right: 0; bottom: 0; height: 68%; background: linear-gradient(to top, #2fa36b, #f2b705 70%, #d7263d); opacity: 0.85; }
+  .meter-side { flex: 1; font-size: 14px; line-height: 1.7; }
+  .meter-side b { font-size: 22px; }
+  .curl-row { display: flex; gap: 8px; margin-bottom: 12px; }
+  .curl-row button, .actions button { flex: 1; background: #1e3446; color: #eef4f8; border: 1px solid #35566d; border-radius: 8px; padding: 8px 6px; font-size: 14px; cursor: pointer; }
+  .curl-row button.active { background: #2f6fb2; border-color: #7fb2e0; font-weight: 700; }
+  .curl-row button:hover, .actions button:hover { background: #2a4a61; }
+  .actions { display: flex; gap: 8px; margin-bottom: 12px; }
+  .keys { font-size: 12.5px; line-height: 1.65; color: #9fc3d8; }
+  .keys b { color: #eef4f8; }
+  #sweep-indicator { min-height: 20px; font-weight: 700; color: #ffd94d; font-size: 15px; }
+  h2 { margin: 0 0 8px; font-size: 16px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; margin-bottom: 14px; }
+  td, th { padding: 4px 6px; text-align: left; border-bottom: 1px solid rgba(255,255,255,0.12); }
+  td:nth-child(2), td:nth-child(3), th:nth-child(2), th:nth-child(3) { text-align: center; }
+  #shot-log { list-style: none; margin: 0 0 14px; padding: 0; font-size: 13px; line-height: 1.6; color: #cfe3ee; }
+  #shot-log li { border-bottom: 1px solid rgba(255,255,255,0.08); padding: 3px 0; }
+  .tips { font-size: 12.5px; line-height: 1.65; color: #9fc3d8; }
+  .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(4, 10, 16, 0.55); z-index: 10; }
+  .overlay.hidden { display: none; }
+  .card { width: 560px; background: #0e2233; color: #eef4f8; border-radius: 16px; padding: 28px 32px; box-sizing: border-box; box-shadow: 0 12px 48px rgba(0,0,0,0.6); }
+  .card h2 { font-size: 28px; margin: 0 0 10px; }
+  .card p, .card li { font-size: 15px; line-height: 1.6; color: #cfe3ee; }
+  .card ul { margin: 8px 0 16px; padding-left: 20px; }
+  .card .big-btn { display: inline-block; background: #d7263d; color: #fff; border: none; border-radius: 10px; padding: 12px 26px; font-size: 17px; font-weight: 700; cursor: pointer; }
+  .card .big-btn:hover { background: #b91f33; }
+  .card .ghost-btn { display: inline-block; background: transparent; color: #9fc3d8; border: 1px solid #35566d; border-radius: 10px; padding: 12px 18px; font-size: 15px; cursor: pointer; margin-left: 10px; }
+  #end-detail { list-style: none; padding: 0; margin: 0 0 12px; }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="game" width="1280" height="720" aria-label="Curling: top-down sheet, red versus yellow, six ends"></canvas>
+
+  <aside class="panel" id="panel-left">
+    <h1>🥌 CURLING</h1>
+    <p class="subtitle">Top-down sheet · Red vs Yellow · 6 ends</p>
+    <div class="scoreboard">
+      <div class="row"><span id="end-label">END 1 / 6</span><span id="hammer-label">🔨 Hammer: RED</span></div>
+      <div class="row big"><span id="score-label">RED 0 – 0 YELLOW</span></div>
+      <div class="row"><span class="pips"><span class="red">🔴 Stones <span id="stones-red">●●●●●●●●</span></span></span></div>
+      <div class="row"><span class="pips"><span class="yellow">🟡 Stones <span id="stones-yellow">●●●●●●●●</span></span></span></div>
+    </div>
+    <div id="turn-label">🔴 YOUR THROW</div>
+    <p id="message">Welcome to curling — press Play to start.</p>
+    <div class="meter-row">
+      <div class="meter">
+        <div class="zone short">SHORT</div>
+        <div class="zone guard">GUARD</div>
+        <div class="zone draw">DRAW</div>
+        <div class="zone takeout">TAKEOUT</div>
+        <div id="power-fill"></div>
+      </div>
+      <div class="meter-side">
+        Power <b id="power-value">68%</b><br>
+        <span id="power-zone">DRAW</span><br>
+        Aim <b id="aim-value">+0.0°</b><br>
+        Handle <span id="curl-value">— STRAIGHT</span>
+      </div>
+    </div>
+    <div class="curl-row">
+      <button data-curl="-1">↺ Curl left</button>
+      <button data-curl="0" class="active">— Straight</button>
+      <button data-curl="1">Curl right ↻</button>
+    </div>
+    <div id="sweep-indicator"></div>
+    <div class="actions">
+      <button id="restart-btn">↻ New game</button>
+      <button id="help-btn">? How to play</button>
+      <button id="sound-btn">🔊 Sound on</button>
+    </div>
+    <p class="keys">
+      <b>Mouse:</b> move to aim · hold to charge power, release to throw · hold while a stone slides to sweep<br>
+      <b>Keys:</b> ←/→ aim · ↑/↓ power · <b>Space</b> throw · <b>S</b> sweep · <b>Q/E</b> curl · <b>M</b> mute · <b>H</b> help
+    </p>
+  </aside>
+
+  <aside class="panel" id="panel-right">
+    <h2>Ends</h2>
+    <table>
+      <tr><th>End</th><th>🔴 Red</th><th>🟡 Yellow</th></tr>
+      <tbody id="ends-table"></tbody>
+    </table>
+    <h2>Shot log</h2>
+    <ul id="shot-log"><li>No shots yet.</li></ul>
+    <h2>How a throw works</h2>
+    <p class="tips">
+      Slide the stone down the sheet: it must cross the far hog line or it is removed.
+      Stones past the back line or out the sides are out of play. Sweeping (S or hold
+      the mouse) carries a stone further and straightens its curl — watch for the brush
+      trail it leaves on the ice. Guards in front of the house cannot be removed before
+      the fifth stone of the end. After 16 stones, only stones in the house closer than
+      the other team's closest stone score. The team that did not score takes the hammer.
+    </p>
+  </aside>
+
+  <div class="overlay" id="title-overlay">
+    <div class="card">
+      <h2>🥌 Curling</h2>
+      <p>An original top-down curling game. You are <b style="color:#ff5a6e">RED</b>; the computer plays <b style="color:#ffd94d">YELLOW</b>. Six ends, eight stones each, hammer to the team that did not score.</p>
+      <ul>
+        <li><b>Aim</b> with the mouse or ←/→, pick a handle (Q/E), then <b>hold the mouse</b> to charge power and release to throw — or use ↑/↓ and Space.</li>
+        <li><b>Sweep</b> with S or by holding the mouse while your stone slides: it travels further and curls less.</li>
+        <li>Draw to the button, guard the house, or take out the other team's shot stone.</li>
+      </ul>
+      <button class="big-btn" id="play-btn">▶ Play</button>
+    </div>
+  </div>
+
+  <div class="overlay hidden" id="end-overlay">
+    <div class="card">
+      <h2 id="end-title">End 1</h2>
+      <ul id="end-detail"></ul>
+      <p id="end-score"></p>
+      <button class="big-btn" id="next-end-btn">Next end →</button>
+    </div>
+  </div>
+
+  <div class="overlay hidden" id="final-overlay">
+    <div class="card">
+      <h2 id="final-title">Match over</h2>
+      <p id="final-score"></p>
+      <p id="final-detail"></p>
+      <button class="big-btn" id="again-btn">↻ Play again</button>
+    </div>
+  </div>
+
+  <div class="overlay hidden" id="help-overlay">
+    <div class="card">
+      <h2>How to play</h2>
+      <ul>
+        <li><b>Goal:</b> after 16 stones, your stones in the house (the rings) that are closer to the button than the other team's closest stone score one point each.</li>
+        <li><b>Delivery:</b> move the mouse to aim (the dotted line previews the path, including curl). Hold the mouse button to charge power — green is a draw, blue a guard, red a takeout — and release to throw. Or set power with ↑/↓ and press Space.</li>
+        <li><b>Curl:</b> Q curls left, E curls right, C goes straight. The stone bends more as it slows.</li>
+        <li><b>Sweeping:</b> while your stone slides, hold S or the mouse button: the stone goes further and curls less, and leaves a brush trail.</li>
+        <li><b>Rules:</b> a stone that never crosses the far hog line is removed. Stones out the back or sides are out. Guards in front of the house cannot be removed before the fifth stone of the end. The hammer (last stone) goes to the team that did not score; a blank end keeps it.</li>
+        <li><b>Keys:</b> M mute, R new game, H help, Esc close this panel.</li>
+      </ul>
+      <button class="big-btn" id="help-close">Got it</button>
+    </div>
+  </div>
+
+  <p id="status" role="status" aria-live="polite"></p>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
