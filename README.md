@@ -6,11 +6,8 @@ stones each, hammer to the team that did not score.
 
 [![make.fun](https://make.fun/badge/best-curling-game-20261228-2125.svg)](https://make.fun/bounty/best-curling-game-20261228-2125)
 
-> Before submitting, replace `{owner}` and `{repo}` in the two badges below
-> with this repository's owner and name.
-
-[![rank](https://make.fun/badge/best-curling-game-20261228-2125/{owner}/{repo}/rank.svg)](https://make.fun/bounty/best-curling-game-20261228-2125)
-[![reward](https://make.fun/badge/best-curling-game-20261228-2125/{owner}/{repo}/reward.svg)](https://make.fun/bounty/best-curling-game-20261228-2125)
+[![rank](https://make.fun/badge/best-curling-game-20261228-2125/liy574789-svg/curling-game/rank.svg)](https://make.fun/bounty/best-curling-game-20261228-2125)
+[![reward](https://make.fun/badge/best-curling-game-20261228-2125/liy574789-svg/curling-game/reward.svg)](https://make.fun/bounty/best-curling-game-20261228-2125)
 
 ## How to play
 
