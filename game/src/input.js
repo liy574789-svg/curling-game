@@ -5,7 +5,8 @@
 //   charge: mouse button held while aiming (power rises, release throws)
 //   sweep:  S key, or mouse button held while a stone slides
 //   keys:   Left/Right aim, Up/Down power, Space throw, Q/E curl,
-//           C straight, M mute, H help, R restart, Esc close overlay
+//           C straight, V house view, M mute, H help, R restart,
+//           Esc close overlay
 import { GAME, SHEET } from './config.js';
 
 export class Input {
@@ -52,6 +53,7 @@ export class Input {
       } else if (k === 'q' || k === 'Q') this.handlers.onCurl(-1);
       else if (k === 'e' || k === 'E') this.handlers.onCurl(1);
       else if (k === 'c' || k === 'C') this.handlers.onCurl(0);
+      else if (k === 'v' || k === 'V') this.handlers.onHouseView();
       else if (k === 'm' || k === 'M') this.handlers.onMute();
       else if (k === 'h' || k === 'H') this.handlers.onHelp();
       else if (k === 'r' || k === 'R') this.handlers.onRestart();

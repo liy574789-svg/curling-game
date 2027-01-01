@@ -10,6 +10,18 @@ import { SHEET, speedForDistance, speedToPower } from './config.js';
 import { distanceToTee } from './physics.js';
 import { stonesInHouse } from './rules.js';
 
+// Difficulty scales the AI's aim and power errors. Club is the original
+// medium strength; Easy misses wider, Pro barely misses.
+export const AI_DIFFICULTY = {
+  easy: { angle: 1.8, power: 1.8 },
+  club: { angle: 1.0, power: 1.0 },
+  pro: { angle: 0.5, power: 0.5 },
+};
+
+export function difficultyScale(difficulty) {
+  return AI_DIFFICULTY[difficulty] || AI_DIFFICULTY.club;
+}
+
 function rand(min, max) {
   return min + Math.random() * (max - min);
 }
@@ -20,14 +32,15 @@ function aimAt(tx, ty) {
   return (Math.atan2(dx, dy) * 180) / Math.PI;
 }
 
-function withError(angleDeg, power, angleErr = 2, powerErr = 6) {
+function withError(angleDeg, power, angleErr = 2, powerErr = 6, scale = AI_DIFFICULTY.club) {
   return {
-    angleDeg: angleDeg + rand(-angleErr, angleErr),
-    power: Math.max(5, Math.min(100, power + rand(-powerErr, powerErr))),
+    angleDeg: angleDeg + rand(-angleErr * scale.angle, angleErr * scale.angle),
+    power: Math.max(5, Math.min(100, power + rand(-powerErr * scale.power, powerErr * scale.power))),
   };
 }
 
-export function chooseShot(stones) {
+export function chooseShot(stones, difficulty = 'club') {
+  const scale = difficultyScale(difficulty);
   const redInHouse = stonesInHouse(stones, 'red');
   const yellowInHouse = stonesInHouse(stones, 'yellow');
   const redShot = redInHouse.length > 0 ? redInHouse[0] : null;
@@ -51,7 +64,7 @@ export function chooseShot(stones) {
     const ty = SHEET.teeY + rand(15, 40);
     const dist = SHEET.hackY - ty;
     const speed = speedForDistance(dist, 0);
-    const shot = withError(aimAt(tx, ty), speedToPower(speed), 1.6, 3);
+    const shot = withError(aimAt(tx, ty), speedToPower(speed), 1.6, 3, scale);
     return {
       ...shot,
       curlDir: Math.random() < 0.5 ? -1 : 1,
@@ -67,7 +80,7 @@ export function chooseShot(stones) {
     const ty = SHEET.hogFarY + rand(12, 45);
     const dist = SHEET.hackY - ty;
     const speed = speedForDistance(dist, 0);
-    const shot = withError(aimAt(tx, ty), speedToPower(speed), 1.8, 5);
+    const shot = withError(aimAt(tx, ty), speedToPower(speed), 1.8, 5, scale);
     return { ...shot, curlDir: 0, kind: 'guard', target: { x: tx, y: ty } };
   }
 
@@ -76,7 +89,7 @@ export function chooseShot(stones) {
     // the yellow stone roll on a little after the hit.
     const dist = Math.hypot(target.x - SHEET.hackX, target.y - SHEET.hackY);
     const speed = speedForDistance(dist, 170);
-    const shot = withError(aimAt(target.x, target.y), speedToPower(speed), 1.2, 4);
+    const shot = withError(aimAt(target.x, target.y), speedToPower(speed), 1.2, 4, scale);
     return {
       ...shot,
       curlDir: 0,

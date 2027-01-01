@@ -22,7 +22,19 @@ import {
   nextTurn,
   endIsOver,
 } from '../game/src/rules.js';
-import { chooseShot, describeShot } from '../game/src/ai.js';
+import { chooseShot, describeShot, difficultyScale, AI_DIFFICULTY } from '../game/src/ai.js';
+import {
+  createMatchData,
+  recordEnd,
+  recordTakeouts,
+  createHistory,
+  recordMatch,
+  matchRows,
+  historyLine,
+  loadHistory,
+  saveHistory,
+} from '../game/src/matchdata.js';
+import { measureStones, drawHouseView, FT_PER_PX } from '../game/src/houseview.js';
 
 let passed = 0;
 let failed = 0;
@@ -247,6 +259,143 @@ check('describeShot: on target and out of play',
     'draw — stopped 0px from its spot' &&
     describeShot({ kind: 'draw', target: { x: 640, y: 200 } }, { x: 640, y: 200, out: true }) ===
       'draw — out of play');
+check('difficultyScale: easy widens errors, pro tightens them, club is 1',
+  difficultyScale('easy').angle > difficultyScale('club').angle &&
+    difficultyScale('club').angle === 1 && difficultyScale('club').power === 1 &&
+    difficultyScale('pro').angle < difficultyScale('club').angle &&
+    difficultyScale('pro').power < difficultyScale('club').power);
+check('difficultyScale: unknown difficulty falls back to club',
+  difficultyScale('nope') === AI_DIFFICULTY.club);
+check('chooseShot: valid shot at every difficulty',
+  (() => {
+    for (const d of ['easy', 'club', 'pro']) {
+      for (let i = 0; i < 5; i++) {
+        const s = chooseShot([makeStone('red', 646, 168)], d);
+        if (!['draw', 'guard', 'takeout'].includes(s.kind)) return false;
+        if (!(s.power >= 5 && s.power <= 100) || !Number.isFinite(s.angleDeg)) return false;
+      }
+    }
+    return true;
+  })());
+
+// ---- matchdata ------------------------------------------------------------
+check('createMatchData: all counters start at 0',
+  (() => {
+    const md = createMatchData();
+    return md.points.red === 0 && md.endsWon.yellow === 0 && md.steals.red === 0 &&
+      md.blanks === 0 && md.biggestEnd.red === 0 && md.inHouse.yellow === 0 && md.takeouts.red === 0;
+  })());
+check('recordEnd: red scores 2 with the hammer -> no steal, biggest end 2',
+  (() => {
+    const md = createMatchData();
+    recordEnd(md, { red: 2, yellow: 0 }, 'red', [makeStone('red', 646, 168), makeStone('red', 618, 204)]);
+    return md.points.red === 2 && md.endsWon.red === 1 && md.steals.red === 0 &&
+      md.biggestEnd.red === 2 && md.inHouse.red === 2;
+  })());
+check('recordEnd: red scores without the hammer -> steal',
+  (() => {
+    const md = createMatchData();
+    recordEnd(md, { red: 1, yellow: 0 }, 'yellow', [makeStone('red', 646, 168)]);
+    return md.steals.red === 1 && md.endsWon.red === 1;
+  })());
+check('recordEnd: yellow scores with the hammer -> no steal',
+  (() => {
+    const md = createMatchData();
+    recordEnd(md, { red: 0, yellow: 3 }, 'yellow', [makeStone('yellow', 670, 180)]);
+    return md.steals.yellow === 0 && md.biggestEnd.yellow === 3 && md.points.yellow === 3;
+  })());
+check('recordEnd: blank end counts a blank, no ends won',
+  (() => {
+    const md = createMatchData();
+    recordEnd(md, { red: 0, yellow: 0 }, 'red', []);
+    return md.blanks === 1 && md.endsWon.red === 0 && md.endsWon.yellow === 0;
+  })());
+check('recordEnd: in-house counts both teams',
+  (() => {
+    const md = createMatchData();
+    recordEnd(md, { red: 1, yellow: 0 }, 'red', [
+      makeStone('red', 646, 168), makeStone('yellow', 686, 214), makeStone('red', 640, 300),
+    ]);
+    return md.inHouse.red === 1 && md.inHouse.yellow === 1;
+  })());
+check('recordTakeouts: only positive counts accumulate',
+  (() => {
+    const md = createMatchData();
+    recordTakeouts(md, 'red', 2);
+    recordTakeouts(md, 'red', 0);
+    recordTakeouts(md, 'yellow', 1);
+    return md.takeouts.red === 2 && md.takeouts.yellow === 1;
+  })());
+check('recordMatch: win, draw and points fold into history',
+  (() => {
+    const h = createHistory();
+    const md = createMatchData();
+    md.points = { red: 5, yellow: 3 };
+    recordMatch(h, md, 'red');
+    recordMatch(h, md, null);
+    return h.matches === 2 && h.wins.red === 1 && h.draws === 1 &&
+      h.points.red === 10 && h.points.yellow === 6;
+  })());
+check('matchRows: seven rows, points first',
+  (() => {
+    const md = createMatchData();
+    md.points = { red: 4, yellow: 2 };
+    const rows = matchRows(md);
+    return rows.length === 7 && rows[0][0] === 'Points' && rows[0][1] === 4 && rows[0][2] === 2;
+  })());
+check('historyLine: empty history and played history',
+  historyLine(createHistory()).startsWith('No past matches yet') &&
+    historyLine({ matches: 2, wins: { red: 1, yellow: 1 }, draws: 0, points: { red: 7, yellow: 5 } })
+      .includes('Across 2 matches'));
+{
+  // Fake localStorage for the persistence checks.
+  const store = { _m: {}, getItem(k) { return this._m[k] ?? null; }, setItem(k, v) { this._m[k] = String(v); } };
+  const h = createHistory();
+  h.matches = 3;
+  h.wins.red = 2;
+  check('saveHistory + loadHistory round-trip', saveHistory(h, store) && loadHistory(store).matches === 3 && loadHistory(store).wins.red === 2);
+  store._m['curling-topdown-match-history'] = '{not json';
+  check('loadHistory: corrupt JSON falls back to empty history', loadHistory(store).matches === 0);
+  store._m['curling-topdown-match-history'] = JSON.stringify({ matches: 'three' });
+  check('loadHistory: wrong shape falls back to empty history', loadHistory(store).matches === 0);
+  check('loadHistory: no store at all falls back to empty history', loadHistory(null).matches === 0);
+  check('saveHistory: no store at all returns false', saveHistory(h, null) === false);
+}
+
+// ---- houseview ------------------------------------------------------------
+check('FT_PER_PX: 30 px is 1 ft', FT_PER_PX * 30 === 1);
+check('measureStones: nearest first, only in/near the house, at rest',
+  (() => {
+    const stones = [
+      makeStone('red', 700, 180), // 60 px out, in the house
+      makeStone('red', 646, 168), // ~13 px, closest
+      makeStone('yellow', 640, 400), // far from the house
+      makeStone('red', 640, 650), // at the hack
+    ];
+    stones[3].moving = true;
+    const out = makeStone('yellow', 640, 180);
+    out.out = true;
+    stones.push(out);
+    const m = measureStones(stones);
+    return m.length === 2 && m[0].dist < m[1].dist && m[0].team === 'red' &&
+      Math.abs(m[0].distFt - m[0].dist / 30) < 1e-9;
+  })());
+check('measureStones: empty sheet measures nothing', measureStones([]).length === 0);
+check('drawHouseView: runs on a stub canvas context and labels feet',
+  (() => {
+    const texts = [];
+    const stub = new Proxy({}, {
+      get(_t, k) {
+        if (k === 'canvas') return undefined;
+        return (...args) => {
+          if (k === 'fillText' || k === 'strokeText') texts.push(String(args[0]));
+        };
+      },
+      set() { return true; },
+    });
+    const scale = drawHouseView(stub, [makeStone('red', 648, 172), makeStone('yellow', 668, 196)], { x: 0, y: 0, w: 420, h: 420 });
+    return scale > 0 && texts.some((t) => t.includes('ft'));
+  })());
 
 console.log(`unit: ${passed} passed, ${failed} failed (${passed + failed} checks)`);
 if (failed > 0) process.exitCode = 1;

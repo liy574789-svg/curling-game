@@ -20,6 +20,17 @@ import { chooseShot, describeShot } from './ai.js';
 import { Renderer } from './render.js';
 import { Input, angleToPoint } from './input.js';
 import { applyDemo } from './demo.js';
+import {
+  createMatchData,
+  recordEnd,
+  recordTakeouts,
+  createHistory,
+  recordMatch,
+  matchRows,
+  historyLine,
+  loadHistory,
+  saveHistory,
+} from './matchdata.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -35,6 +46,16 @@ export class Game {
     this.frozen = false; // demo screenshots: freeze the physics, keep rendering
     this.nextStoneId = 1;
     this.shotLog = [];
+    // Match settings, kept across matches: 'ai' (red vs computer) or '2p'
+    // (two people at one keyboard), and the computer's strength.
+    this.mode = 'ai';
+    this.difficulty = 'club';
+    // House view: toggled with V, or shown large by a demo state.
+    this.houseView = false;
+    this.houseViewLarge = false;
+    this.currentHouseView = null;
+    this.matchData = createMatchData();
+    this.history = loadHistory();
     this.newMatch(Math.random);
     this._bindUI();
     this.input = new Input(this.canvas, {
@@ -46,6 +67,7 @@ export class Game {
       onThrowKey: () => this.onThrowKey(),
       onCurl: (dir) => this.onCurl(dir),
       onSweepKey: (down) => this.onSweepKey(down),
+      onHouseView: () => this.toggleHouseView(),
       onMute: () => this.toggleMute(),
       onHelp: () => this.toggleHelp(),
       onRestart: () => this.restart(),
@@ -56,6 +78,12 @@ export class Game {
   }
 
   // ---- match setup -------------------------------------------------------
+
+  // Whose hands are on the controls: in 2-player mode both teams are
+  // human; against the computer only red is.
+  isHumanTurn() {
+    return this.mode === '2p' || this.state.turn === 'red';
+  }
 
   newMatch(rnd) {
     const random = rnd || Math.random;
@@ -76,6 +104,8 @@ export class Game {
       fgzSnapshot: null,
     };
     this.shotLog = [];
+    this.matchData = createMatchData();
+    this.houseViewLarge = false;
     this.message = 'Welcome to curling — press Play to start.';
     this.startEnd();
     this.state.phase = 'title';
@@ -97,33 +127,33 @@ export class Game {
   // ---- delivery ----------------------------------------------------------
 
   onAimPoint(x, y) {
-    if (this.state.phase !== 'aim' || this.state.turn !== 'red') return;
+    if (this.state.phase !== 'aim' || !this.isHumanTurn()) return;
     if (x < SHEET.left - 40 || x > SHEET.right + 40) return;
     this.aim.angleDeg = angleToPoint(x, y);
     this.syncAimUI();
   }
 
   onAimStep(d) {
-    if (this.state.phase !== 'aim' || this.state.turn !== 'red') return;
+    if (this.state.phase !== 'aim' || !this.isHumanTurn()) return;
     this.aim.angleDeg = Math.max(-GAME.maxAimDeg, Math.min(GAME.maxAimDeg, this.aim.angleDeg + d * 0.5));
     this.syncAimUI();
   }
 
   onPowerStep(d) {
-    if (this.state.phase !== 'aim' || this.state.turn !== 'red') return;
+    if (this.state.phase !== 'aim' || !this.isHumanTurn()) return;
     this.aim.power = Math.max(5, Math.min(100, this.aim.power + d * 2));
     this.syncAimUI();
   }
 
   onCurl(dir) {
-    if (this.state.phase !== 'aim' || this.state.turn !== 'red') return;
+    if (this.state.phase !== 'aim' || !this.isHumanTurn()) return;
     this.aim.curlDir = dir;
     this.syncAimUI();
   }
 
   onMouseDown() {
     this.sound.ensure();
-    if (this.state.phase === 'aim' && this.state.turn === 'red') {
+    if (this.state.phase === 'aim' && this.isHumanTurn()) {
       this.charging = true;
       this.chargeStart = performance.now();
       this.chargePower = 0;
@@ -145,19 +175,29 @@ export class Game {
   }
 
   onThrowKey() {
-    if (this.state.phase !== 'aim' || this.state.turn !== 'red') return;
+    if (this.state.phase !== 'aim' || !this.isHumanTurn()) return;
     this.throwStone('red', this.aim.angleDeg, this.aim.power, this.aim.curlDir);
   }
 
-  // Returns true when sweeping actually started (a red stone is sliding).
+  // Returns true when sweeping actually started (a human's stone is sliding).
   onSweepKey(down) {
-    const slidingRed = this.state.phase === 'sliding' && this.state.stones.some((s) => s.moving && s.team === 'red');
-    if (!slidingRed) {
+    const slidingTeam =
+      this.state.phase === 'sliding' &&
+      this.state.stones.some((s) => s.moving && s.team === this.state.turn);
+    if (!slidingTeam || !this.isHumanTurn()) {
       if (this.state.sweeping) this._setSweeping(false);
       return false;
     }
     this._setSweeping(down);
     return true;
+  }
+
+  toggleHouseView() {
+    // Only during play; the end of an end shows it on its own.
+    if (this.state.phase !== 'aim' && this.state.phase !== 'sliding') return;
+    this.houseView = !this.houseView;
+    this.message = this.houseView ? 'House view on — the inset measures the stones in the house.' : 'House view off.';
+    this.syncUI();
   }
 
   _setSweeping(on) {
@@ -222,7 +262,7 @@ export class Game {
       });
     }
     // Brush trail: record where the sweeping stone has been.
-    const moving = this.state.stones.find((s) => s.moving && s.team === 'red');
+    const moving = this.state.stones.find((s) => s.moving && s.team === this.state.turn);
     if (this.state.sweeping && moving) {
       this.state.trails.push({
         x: moving.x,
@@ -268,8 +308,13 @@ export class Game {
         note = 'Free-guard-zone foul — the guard is put back and your stone is removed.';
       }
     }
-    // Stones that slid out of play leave the sheet.
+    // Stones that slid out of play leave the sheet. Count the opponent
+    // stones this shot knocked out: a takeout that lands.
     const outCount = st.stones.filter((s) => s.out).length;
+    if (delivered) {
+      const oppOut = st.stones.filter((s) => s.out && s.team !== delivered.team).length;
+      recordTakeouts(this.matchData, delivered.team, oppOut);
+    }
     st.stones = st.stones.filter((s) => !s.out);
     if (outCount > 0 && !note) note = `${outCount} stone${outCount > 1 ? 's' : ''} out of play.`;
     if (delivered && delivered.out) {
@@ -286,7 +331,7 @@ export class Game {
     st.phase = 'aim';
     this.message = note || `${TEAMS[st.turn].name} to throw — ${GAME.stonesPerTeamPerEnd * 2 - st.stonesThrown} stones left this end.`;
     this.syncUI();
-    if (st.turn === 'yellow') this.aiTurn();
+    if (this.mode === 'ai' && st.turn === 'yellow') this.aiTurn();
   }
 
   finishEnd() {
@@ -296,6 +341,9 @@ export class Game {
     st.scores.yellow += scored.yellow;
     st.endScores.push({ red: scored.red, yellow: scored.yellow });
     st.lastScore = scored;
+    // Record the end before the hammer moves: a steal is an end won
+    // without the hammer.
+    recordEnd(this.matchData, scored, st.hammer, st.stones);
     st.hammer = nextHammer(scored, st.hammer);
     const summary =
       scored.red > 0
@@ -308,6 +356,9 @@ export class Game {
     this.sound.chime();
     if (st.end >= GAME.ends) {
       st.phase = 'final';
+      const winner = st.scores.red > st.scores.yellow ? 'red' : st.scores.yellow > st.scores.red ? 'yellow' : null;
+      this.history = recordMatch(this.history, this.matchData, winner);
+      saveHistory(this.history);
       this.showFinal();
     } else {
       st.phase = 'end-summary';
@@ -324,7 +375,7 @@ export class Game {
     this.syncUI();
     window.setTimeout(() => {
       if (this.state.phase !== 'ai') return;
-      const shot = chooseShot(this.state.stones);
+      const shot = chooseShot(this.state.stones, this.difficulty);
       this.state.lastAiShot = shot;
       // Show the AI's aim for a beat, then throw.
       this.aim = { angleDeg: shot.angleDeg, power: shot.power, curlDir: shot.curlDir };
@@ -339,11 +390,33 @@ export class Game {
 
   // After the game reaches the aiming phase, start the AI if it is
   // yellow's turn (yellow throws first when red holds the hammer).
+  // In 2-player mode there is no AI turn at all.
   maybeStartAi() {
-    if (this.state.phase === 'aim' && this.state.turn === 'yellow') this.aiTurn();
+    if (this.mode === 'ai' && this.state.phase === 'aim' && this.state.turn === 'yellow') this.aiTurn();
   }
 
   // ---- UI -----------------------------------------------------------------
+
+  setMode(mode) {
+    this.mode = mode;
+    for (const btn of document.querySelectorAll('[data-mode]')) {
+      btn.classList.toggle('active', btn.dataset.mode === mode);
+    }
+    $('difficulty-row').classList.toggle('dim', mode === '2p');
+    $('title-text').textContent =
+      mode === '2p'
+        ? 'An original top-down curling game. Two players at one keyboard: RED throws first when YELLOW holds the hammer, then you take turns. Six ends, eight stones each, hammer to the team that did not score.'
+        : 'An original top-down curling game. You are RED; the computer plays YELLOW. Six ends, eight stones each, hammer to the team that did not score.';
+    this.syncUI();
+  }
+
+  setDifficulty(difficulty) {
+    this.difficulty = difficulty;
+    for (const btn of document.querySelectorAll('[data-diff]')) {
+      btn.classList.toggle('active', btn.dataset.diff === difficulty);
+    }
+    this.syncUI();
+  }
 
   _bindUI() {
     $('play-btn').addEventListener('click', () => {
@@ -360,14 +433,22 @@ export class Game {
       $('end-overlay').classList.add('hidden');
       this.state.end++;
       this.startEnd();
-      if (this.state.turn === 'yellow') this.aiTurn();
+      if (this.mode === 'ai' && this.state.turn === 'yellow') this.aiTurn();
     });
+    for (const btn of document.querySelectorAll('[data-mode]')) {
+      btn.addEventListener('click', () => this.setMode(btn.dataset.mode));
+    }
+    for (const btn of document.querySelectorAll('[data-diff]')) {
+      btn.addEventListener('click', () => this.setDifficulty(btn.dataset.diff));
+    }
+    $('house-btn').addEventListener('click', () => this.toggleHouseView());
     $('again-btn').addEventListener('click', () => {
       this.sound.blip();
       $('final-overlay').classList.add('hidden');
       this.newMatch(Math.random);
       this.state.phase = 'aim';
       this.syncUI();
+      this.maybeStartAi();
     });
     $('help-btn').addEventListener('click', () => this.toggleHelp());
     $('help-close').addEventListener('click', () => this.toggleHelp());
@@ -423,6 +504,12 @@ export class Game {
     $('final-title').textContent = winner ? `🏆 ${winner} wins the match!` : '🤝 A tied match!';
     $('final-score').textContent = `Final score — RED ${st.scores.red} : ${st.scores.yellow} YELLOW`;
     $('final-detail').textContent = 'Six ends played. Thanks for playing — press Play again for a rematch.';
+    $('final-match-data').innerHTML =
+      `<table><tr><th>Match data</th><th>🔴 Red</th><th>🟡 Yellow</th></tr>` +
+      matchRows(this.matchData)
+        .map(([label, r, y]) => `<tr><td>${label}</td><td>${r}</td><td>${y}</td></tr>`)
+        .join('') +
+      `</table><p class="tips">${historyLine(this.history)}</p>`;
     $('final-overlay').classList.remove('hidden');
   }
 
@@ -431,15 +518,29 @@ export class Game {
     $('end-label').textContent = `END ${st.end} / ${GAME.ends}`;
     $('score-label').textContent = `RED ${st.scores.red}  –  ${st.scores.yellow} YELLOW`;
     $('hammer-label').textContent = `🔨 Hammer: ${TEAMS[st.hammer].name}`;
+    $('mode-label').textContent =
+      this.mode === '2p' ? '👥 2 Players' : `🖥️ vs Computer · ${this.difficulty === 'club' ? 'Club' : this.difficulty === 'easy' ? 'Easy' : 'Pro'}`;
     const left = (team) => stonesLeftThisEnd(team, st.hammer, st.stonesThrown);
     $('stones-red').textContent = '●'.repeat(Math.max(0, left('red'))) + '○'.repeat(GAME.stonesPerTeamPerEnd - Math.max(0, left('red')));
     $('stones-yellow').textContent = '●'.repeat(Math.max(0, left('yellow'))) + '○'.repeat(GAME.stonesPerTeamPerEnd - Math.max(0, left('yellow')));
     $('turn-label').textContent =
-      st.phase === 'ai' ? 'YELLOW is thinking…' : st.turn === 'red' ? '🔴 YOUR THROW' : '🟡 YELLOW TO THROW';
+      st.phase === 'ai'
+        ? 'YELLOW is thinking…'
+        : this.mode === '2p'
+          ? st.turn === 'red'
+            ? '🔴 RED TO THROW'
+            : '🟡 YELLOW TO THROW'
+          : st.turn === 'red'
+            ? '🔴 YOUR THROW'
+            : '🟡 YELLOW TO THROW';
     $('message').textContent = this.message;
     $('ends-table').innerHTML = st.endScores
       .map((s, i) => `<tr><td>End ${i + 1}</td><td>${s.red}</td><td>${s.yellow}</td></tr>`)
       .join('');
+    $('match-table').innerHTML = matchRows(this.matchData)
+      .map(([label, r, y]) => `<tr><td>${label}</td><td>${r}</td><td>${y}</td></tr>`)
+      .join('');
+    $('match-history').textContent = historyLine(this.history);
     $('shot-log').innerHTML =
       this.shotLog.slice(0, 4).map((l) => `<li>${l}</li>`).join('') || '<li>No shots yet.</li>';
     this.syncAimUI();
@@ -461,12 +562,24 @@ export class Game {
 
   render() {
     const st = this.state;
-    const showAim = (st.phase === 'aim' && st.turn === 'red') || st.phase === 'ai';
+    const showAim = (st.phase === 'aim' && this.isHumanTurn()) || st.phase === 'ai';
     const trajectory =
       showAim && st.phase === 'aim'
         ? predictPath(this.aim.angleDeg, powerToSpeed(this.charging ? this.chargePower : this.aim.power), this.aim.curlDir)
         : [];
-    const sweepStone = st.sweeping ? st.stones.find((s) => s.moving && s.team === 'red') : null;
+    const sweepStone = st.sweeping ? st.stones.find((s) => s.moving && s.team === st.turn) : null;
+    // The house view: large and centred when a demo asks for it, a strip
+    // under the end summary at the end of an end, or a small corner inset
+    // while playing when toggled with V.
+    let houseView = null;
+    if (this.houseViewLarge) {
+      houseView = { stones: st.stones, rect: { x: 430, y: 130, w: 420, h: 420 } };
+    } else if (st.phase === 'end-summary') {
+      houseView = { stones: st.stones, rect: { x: 440, y: 400, w: 400, h: 280 } };
+    } else if (this.houseView) {
+      houseView = { stones: st.stones, rect: { x: 435, y: 470, w: 300, h: 210 } };
+    }
+    this.currentHouseView = houseView;
     this.renderer.draw({
       stones: st.stones,
       trails: st.trails,
@@ -477,6 +590,8 @@ export class Game {
       sweepStone,
       turnTeam: st.turn,
       phase: st.phase,
+      showHackGlow: st.phase === 'aim' && this.isHumanTurn(),
+      houseView,
     });
   }
 
@@ -511,4 +626,6 @@ window.__curling = {
     if (game.state.phase === 'aim') game.throwStone(team, angleDeg, power, curlDir);
   },
   setDemo: (name, seed) => applyDemo(game, name, seed || 1),
+  // The house-view inset currently drawn, if any: { stones, rect }.
+  houseView: () => game.currentHouseView,
 };

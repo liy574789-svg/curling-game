@@ -35,6 +35,17 @@
   .curl-row button, .actions button { flex: 1; background: #1e3446; color: #eef4f8; border: 1px solid #35566d; border-radius: 8px; padding: 8px 6px; font-size: 14px; cursor: pointer; }
   .curl-row button.active { background: #2f6fb2; border-color: #7fb2e0; font-weight: 700; }
   .curl-row button:hover, .actions button:hover { background: #2a4a61; }
+  .mode-row { display: flex; gap: 8px; margin-bottom: 12px; align-items: center; }
+  .mode-row button { flex: 1; background: #1e3446; color: #eef4f8; border: 1px solid #35566d; border-radius: 8px; padding: 8px 6px; font-size: 14px; cursor: pointer; }
+  .mode-row button.active { background: #2f6fb2; border-color: #7fb2e0; font-weight: 700; }
+  .mode-row button:hover { background: #2a4a61; }
+  .mode-row .mode-label { flex: none; font-size: 13px; color: #9fc3d8; width: 74px; }
+  .mode-row.dim { opacity: 0.45; }
+  .mode-row.dim button { pointer-events: none; }
+  /* The rink around the sheet: boards with generic wording above the
+     scoreboard, and a stands band (a crowd of dots) at the panel's foot. */
+  .boards { background: repeating-linear-gradient(-45deg, #1e3446 0 14px, #274b63 14px 28px); border: 1px solid #35566d; border-radius: 6px; color: #d7e9f4; font-size: 11px; font-weight: 700; letter-spacing: 3px; text-align: center; padding: 5px 4px; margin-bottom: 12px; }
+  .stands { margin-top: 12px; border-top: 1px solid rgba(255,255,255,0.12); padding-top: 8px; color: #9fc3d8; font-size: 11.5px; letter-spacing: 1px; text-align: center; background-image: radial-gradient(circle, rgba(207,227,238,0.55) 1.3px, transparent 1.4px); background-size: 13px 9px; background-repeat: repeat-x; background-position: 0 0; padding-top: 14px; }
   .actions { display: flex; gap: 8px; margin-bottom: 12px; }
   .keys { font-size: 12.5px; line-height: 1.65; color: #9fc3d8; }
   .keys b { color: #eef4f8; }
@@ -48,6 +59,9 @@
   .tips { font-size: 12.5px; line-height: 1.65; color: #9fc3d8; }
   .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(4, 10, 16, 0.55); z-index: 10; }
   .overlay.hidden { display: none; }
+  /* The end and final summaries sit at the top, so the house-view inset
+     drawn at the foot of the sheet stays bright and readable beneath them. */
+  #end-overlay, #final-overlay { align-items: flex-start; padding-top: 36px; background: linear-gradient(to bottom, rgba(4, 10, 16, 0.62) 0%, rgba(4, 10, 16, 0.62) 42%, rgba(4, 10, 16, 0) 58%); }
   .card { width: 560px; background: #0e2233; color: #eef4f8; border-radius: 16px; padding: 28px 32px; box-sizing: border-box; box-shadow: 0 12px 48px rgba(0,0,0,0.6); }
   .card h2 { font-size: 28px; margin: 0 0 10px; }
   .card p, .card li { font-size: 15px; line-height: 1.6; color: #cfe3ee; }
@@ -66,9 +80,11 @@
   <aside class="panel" id="panel-left">
     <h1>🥌 CURLING</h1>
     <p class="subtitle">Top-down sheet · Red vs Yellow · 6 ends</p>
+    <div class="boards">CURLING &nbsp;·&nbsp; TOP-DOWN SHEET &nbsp;·&nbsp; RINK 1</div>
     <div class="scoreboard">
       <div class="row"><span id="end-label">END 1 / 6</span><span id="hammer-label">🔨 Hammer: RED</span></div>
       <div class="row big"><span id="score-label">RED 0 – 0 YELLOW</span></div>
+      <div class="row"><span id="mode-label">🖥️ vs Computer · Club</span></div>
       <div class="row"><span class="pips"><span class="red">🔴 Stones <span id="stones-red">●●●●●●●●</span></span></span></div>
       <div class="row"><span class="pips"><span class="yellow">🟡 Stones <span id="stones-yellow">●●●●●●●●</span></span></span></div>
     </div>
@@ -97,12 +113,13 @@
     <div id="sweep-indicator"></div>
     <div class="actions">
       <button id="restart-btn">↻ New game</button>
+      <button id="house-btn">🔍 House view</button>
       <button id="help-btn">? How to play</button>
       <button id="sound-btn">🔊 Sound on</button>
     </div>
     <p class="keys">
       <b>Mouse:</b> move to aim · hold to charge power, release to throw · hold while a stone slides to sweep<br>
-      <b>Keys:</b> ←/→ aim · ↑/↓ power · <b>Space</b> throw · <b>S</b> sweep · <b>Q/E</b> curl · <b>M</b> mute · <b>H</b> help
+      <b>Keys:</b> ←/→ aim · ↑/↓ power · <b>Space</b> throw · <b>S</b> sweep · <b>Q/E</b> curl · <b>V</b> house view · <b>M</b> mute · <b>H</b> help
     </p>
   </aside>
 
@@ -114,6 +131,12 @@
     </table>
     <h2>Shot log</h2>
     <ul id="shot-log"><li>No shots yet.</li></ul>
+    <h2>Match data</h2>
+    <table>
+      <tr><th></th><th>🔴 Red</th><th>🟡 Yellow</th></tr>
+      <tbody id="match-table"></tbody>
+    </table>
+    <p id="match-history" class="tips">No past matches yet — finish this one and it counts here.</p>
     <h2>How a throw works</h2>
     <p class="tips">
       Slide the stone down the sheet: it must cross the far hog line or it is removed.
@@ -123,16 +146,29 @@
       the fifth stone of the end. After 16 stones, only stones in the house closer than
       the other team's closest stone score. The team that did not score takes the hammer.
     </p>
+    <div class="stands">STANDS · RINK 1 — THE CROWD IS WATCHING</div>
   </aside>
 
   <div class="overlay" id="title-overlay">
     <div class="card">
       <h2>🥌 Curling</h2>
-      <p>An original top-down curling game. You are <b style="color:#ff5a6e">RED</b>; the computer plays <b style="color:#ffd94d">YELLOW</b>. Six ends, eight stones each, hammer to the team that did not score.</p>
+      <p id="title-text">An original top-down curling game. You are <b style="color:#ff5a6e">RED</b>; the computer plays <b style="color:#ffd94d">YELLOW</b>. Six ends, eight stones each, hammer to the team that did not score.</p>
+      <div class="mode-row">
+        <span class="mode-label">Mode</span>
+        <button class="active" data-mode="ai">🖥️ vs Computer</button>
+        <button data-mode="2p">👥 2 Players</button>
+      </div>
+      <div class="mode-row" id="difficulty-row">
+        <span class="mode-label">Computer</span>
+        <button data-diff="easy">Easy</button>
+        <button class="active" data-diff="club">Club</button>
+        <button data-diff="pro">Pro</button>
+      </div>
       <ul>
         <li><b>Aim</b> with the mouse or ←/→, pick a handle (Q/E), then <b>hold the mouse</b> to charge power and release to throw — or use ↑/↓ and Space.</li>
         <li><b>Sweep</b> with S or by holding the mouse while your stone slides: it travels further and curls less.</li>
         <li>Draw to the button, guard the house, or take out the other team's shot stone.</li>
+        <li><b>V</b> toggles the house view: a magnified measure of the stones in the house, in feet.</li>
       </ul>
       <button class="big-btn" id="play-btn">▶ Play</button>
     </div>
@@ -152,6 +188,7 @@
       <h2 id="final-title">Match over</h2>
       <p id="final-score"></p>
       <p id="final-detail"></p>
+      <div id="final-match-data"></div>
       <button class="big-btn" id="again-btn">↻ Play again</button>
     </div>
   </div>
@@ -164,6 +201,8 @@
         <li><b>Delivery:</b> move the mouse to aim (the dotted line previews the path, including curl). Hold the mouse button to charge power — green is a draw, blue a guard, red a takeout — and release to throw. Or set power with ↑/↓ and press Space.</li>
         <li><b>Curl:</b> Q curls left, E curls right, C goes straight. The stone bends more as it slows.</li>
         <li><b>Sweeping:</b> while your stone slides, hold S or the mouse button: the stone goes further and curls less, and leaves a brush trail.</li>
+        <li><b>House view:</b> press V (or the House view button) for a magnified measure of the stones in the house, in feet. It opens on its own at the end of every end.</li>
+        <li><b>2 Players:</b> pick it on the title screen and red and yellow take turns at one keyboard — the same aim, power, curl and sweep controls drive whichever team is throwing.</li>
         <li><b>Rules:</b> a stone that never crosses the far hog line is removed. Stones out the back or sides are out. Guards in front of the house cannot be removed before the fifth stone of the end. The hammer (last stone) goes to the team that did not score; a blank end keeps it.</li>
         <li><b>Keys:</b> M mute, R new game, H help, Esc close this panel.</li>
       </ul>

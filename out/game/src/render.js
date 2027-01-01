@@ -5,6 +5,7 @@
 // Stones are shaded granite with a coloured handle; sweeping leaves a
 // pale brush trail on the ice.
 import { CANVAS_W, CANVAS_H, SHEET, TEAMS, GAME } from './config.js';
+import { drawHouseView } from './houseview.js';
 
 export class Renderer {
   constructor(canvas) {
@@ -59,7 +60,10 @@ export class Renderer {
     this._drawStones(ctx, view.stones);
     if (view.aimVisible) this._drawAim(ctx, view);
     if (view.sweeping && view.sweepStone) this._drawBrush(ctx, view.sweepStone);
-    if (view.turnTeam === 'red' && view.phase === 'aim') this._drawHackGlow(ctx);
+    if (view.showHackGlow) this._drawHackGlow(ctx);
+    // The house view sits on top: a magnified measure of the stones in
+    // the house, at the end of an end or when toggled with V.
+    if (view.houseView) drawHouseView(ctx, view.houseView.stones, view.houseView.rect);
   }
 
   _drawBackdrop(ctx) {
