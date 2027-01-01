@@ -72,8 +72,14 @@ export function fgzActive(stonesThrownThisEnd) {
   return stonesThrownThisEnd < GAME.stonesPerTeamPerEnd / 2;
 }
 
-export function stonesLeftThisEnd(stones, team, stonesThrown) {
-  const thrownByTeam = stones.filter((s) => s.team === team).length;
+// Stones left for a team this end, from the throw count and the hammer —
+// never from the stones still on the sheet, because out-of-play stones
+// are deleted after a shot settles. Teams alternate and the non-hammer
+// team throws first, so after N stones the first team threw ceil(N/2)
+// and the other floor(N/2).
+export function stonesLeftThisEnd(team, hammer, stonesThrown) {
+  const first = hammer === 'red' ? 'yellow' : 'red';
+  const thrownByTeam = team === first ? Math.ceil(stonesThrown / 2) : Math.floor(stonesThrown / 2);
   return Math.max(0, GAME.stonesPerTeamPerEnd - thrownByTeam);
 }
 

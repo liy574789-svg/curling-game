@@ -14,6 +14,7 @@ import {
   fgzActive,
   nextTurn,
   endIsOver,
+  stonesLeftThisEnd,
 } from './rules.js';
 import { chooseShot, describeShot } from './ai.js';
 import { Renderer } from './render.js';
@@ -430,7 +431,7 @@ export class Game {
     $('end-label').textContent = `END ${st.end} / ${GAME.ends}`;
     $('score-label').textContent = `RED ${st.scores.red}  –  ${st.scores.yellow} YELLOW`;
     $('hammer-label').textContent = `🔨 Hammer: ${TEAMS[st.hammer].name}`;
-    const left = (team) => GAME.stonesPerTeamPerEnd - st.stones.filter((s) => s.team === team).length;
+    const left = (team) => stonesLeftThisEnd(team, st.hammer, st.stonesThrown);
     $('stones-red').textContent = '●'.repeat(Math.max(0, left('red'))) + '○'.repeat(GAME.stonesPerTeamPerEnd - Math.max(0, left('red')));
     $('stones-yellow').textContent = '●'.repeat(Math.max(0, left('yellow'))) + '○'.repeat(GAME.stonesPerTeamPerEnd - Math.max(0, left('yellow')));
     $('turn-label').textContent =
